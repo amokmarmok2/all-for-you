@@ -1,0 +1,1007 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>all for you my love</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000000;
+      overflow: hidden;
+      font-family: "Cascadia Mono", "JetBrains Mono", "Consolas", "SFMono-Regular", "DejaVu Sans Mono", monospace;
+      color: #c96c8e;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background: #000000;
+      cursor: default;
+    }
+
+    #stage.interactive {
+      cursor: pointer;
+    }
+
+    #ascii-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .ascii-caption {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      font-family: "Cascadia Mono", "JetBrains Mono", "Consolas", "SFMono-Regular", "DejaVu Sans Mono", monospace;
+      letter-spacing: 0.24em;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      transition: opacity 0.65s ease;
+    }
+
+    #touch-hint {
+      font-size: clamp(12px, 1.5vw, 16px);
+      letter-spacing: 0.28em;
+      background-image: linear-gradient(
+        105deg,
+        #6e213e 0%,
+        #b5456f 35%,
+        #e0a0b8 50%,
+        #9c355b 68%,
+        #6e213e 100%
+      );
+      background-size: 220% 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      filter: drop-shadow(0 0 10px rgba(176, 56, 102, 0.32));
+    }
+
+    #touch-hint.visible {
+      opacity: 0.88;
+      animation: chromeShift 5.5s linear infinite, hintPulse 2.8s ease-in-out infinite;
+    }
+
+    #love-caption {
+      font-size: clamp(14px, 2.0vw, 21px);
+      background-image: linear-gradient(
+        105deg,
+        #7a2244 0%,
+        #c94f7e 28%,
+        #f2c9d9 50%,
+        #ad3a66 72%,
+        #7a2244 100%
+      );
+      background-size: 220% 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      filter: drop-shadow(0 0 12px rgba(196, 62, 114, 0.35));
+    }
+
+    #love-caption.visible {
+      opacity: 1;
+      animation: chromeShift 6.5s linear infinite;
+    }
+
+    @keyframes chromeShift {
+      0%   { background-position: 0% 50%; }
+      100% { background-position: 220% 50%; }
+    }
+
+    @keyframes hintPulse {
+      0%, 100% { opacity: 0.45; }
+      50%      { opacity: 0.92; }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="ascii-canvas"></canvas>
+    <div id="touch-hint" class="ascii-caption" aria-hidden="true">touch it</div>
+    <div id="love-caption" class="ascii-caption" aria-label="all for you my love"></div>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const stageEl = document.getElementById("stage");
+      const canvas = document.getElementById("ascii-canvas");
+      const ctx = canvas.getContext("2d", { alpha: false });
+      const touchHintEl = document.getElementById("touch-hint");
+      const captionEl = document.getElementById("love-caption");
+
+      const CAPTION_TEXT = "all for you my love";
+      const MONO_FONT = '"Cascadia Mono", "JetBrains Mono", "Consolas", "SFMono-Regular", "DejaVu Sans Mono", monospace';
+
+      // =========================================================================
+      // Clean single-width monospace "I love you" phrases (no combining overlaps)
+      // =========================================================================
+      const LOVE_PHRASES = [
+        "I love you", "Ti amo", "Je t'aime", "Te quiero", "Ich liebe dich",
+        "Я люблю тебя", "Eu te amo", "Seni seviyorum", "Ik hou van jou",
+        "Kocham cię", "Σ'αγαπώ", "Miluji tě", "Szeretlek", "Te iubesc",
+        "Ma armastan sind", "Aš tave myliu", "Es tevi mīlu", "Jeg elsker dig",
+        "Jeg elsker deg", "Jag älskar dig", "Minä rakastan sinua", "Ég elska þig",
+        "Volim te", "Ljubim te", "Обичам те", "Я тебе кохаю", "Я цябе кахаю",
+        "T'estimo", "Maite zaitut", "Të dua", "Мен сені жақсы көремін",
+        "S'agapo", "Amo-te", "Ti voglio bene", "Wo ai ni", "Mahal kita",
+        "Aku cinta kamu", "Anh yêu em", "Nakupenda", "Ndinokuda", "Ke a go rata",
+        "Ngiyakuthanda", "Ek is lief vir jou", "Mo nife re", "Ina son ku",
+        "Gra mo chroi thu", "Rwy'n dy garu di", "Tha gaol agam ort",
+        "Mwen renmen ou", "Te amo", "Kimi wo aishiteru", "Aishiteru",
+        "Saranghae", "Ana behibek", "Seni sevaman", "Men seni sevaman",
+        "Мен сени сүйөм", "Би чамд хайртай", "Ua ou alofa ia te oe",
+        "Aloha au ia oe", "Aroha ahau ki a koe", "Mi amas vin", "Amo te",
+        "Inhobbok", "Ech hunn dech gar", "Ik hald fan dy", "Lubim ta",
+        "Milujem ta", "Ani ohev otach"
+      ];
+
+      // =========================================================================
+      // Utility helpers
+      // =========================================================================
+      const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const smoothstep = (e0, e1, x) => {
+        const t = clamp((x - e0) / (e1 - e0), 0, 1);
+        return t * t * (3 - 2 * t);
+      };
+
+      function hash2(x, y) {
+        const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+        return n - Math.floor(n);
+      }
+
+      function valueNoise(x, y) {
+        const xi = Math.floor(x);
+        const yi = Math.floor(y);
+        const xf = x - xi;
+        const yf = y - yi;
+        const u = xf * xf * (3 - 2 * xf);
+        const v = yf * yf * (3 - 2 * yf);
+        const a = hash2(xi, yi);
+        const b = hash2(xi + 1, yi);
+        const c = hash2(xi, yi + 1);
+        const d = hash2(xi + 1, yi + 1);
+        return lerp(lerp(a, b, u), lerp(c, d, u), v);
+      }
+
+      function rgbStr(r, g, b) {
+        return `rgb(${r | 0},${g | 0},${b | 0})`;
+      }
+
+      // =========================================================================
+      // State Machine: "seed_bloom" -> "dispersing" -> "heart"
+      // =========================================================================
+      let viewW = 0;
+      let viewH = 0;
+      let dpr = 1;
+
+      let phase = "seed_bloom"; // "seed_bloom" | "dispersing" | "heart"
+      let disperseStartTime = null;
+      let heartStartTime = null;
+
+      // =========================================================================
+      // PHASE 1: SEED + BLOOMING DARK ASCII FLOWER + CLICK-TO-DISPERSE
+      // =========================================================================
+      const FLOWER_CHARS = " .:-=+*#%@";
+      const SEED_END = 1.65;
+      const BLOOM_END = 5.35;
+      const DISPERSE_DURATION = 3.45;
+
+      let flowerGrid = null;
+
+      function buildFlowerGrid() {
+        const minDim = Math.min(viewW, viewH);
+        const cellW = clamp(Math.round(minDim / 94), 6, 10);
+        const cellH = Math.round(cellW * 1.84);
+        const cols = Math.floor(viewW / cellW);
+        const rows = Math.floor(viewH / cellH);
+        const offsetX = (viewW - cols * cellW) * 0.5;
+        const offsetY = (viewH - rows * cellH) * 0.5;
+        const count = cols * rows;
+
+        flowerGrid = {
+          cellW,
+          cellH,
+          cols,
+          rows,
+          offsetX,
+          offsetY,
+          fontSize: Math.round(cellH * 0.86),
+          detached: new Uint8Array(count),
+          jitter: new Float32Array(count),
+          activeParticles: []
+        };
+
+        for (let i = 0; i < count; i++) {
+          const c = i % cols;
+          const r = (i / cols) | 0;
+          flowerGrid.jitter[i] = (hash2(c * 1.37, r * 2.19) - 0.5) * 0.36;
+        }
+      }
+
+      function evaluateFlowerCell(nx, ny, t, bloom) {
+        const r = Math.hypot(nx, ny);
+        if (r > 1.15) return null;
+
+        const theta = Math.atan2(ny, nx);
+
+        // Stage 1a: Visible glowing ASCII seed/bud in the dark before blooming
+        if (t < SEED_END) {
+          const grow = smoothstep(0.0, SEED_END, t);
+          const pulse = 0.65 + 0.35 * Math.sin(t * 5.2);
+
+          // Tiny vertical seed teardrop/bud silhouette + short root/stem glint
+          const sx = nx * 1.35;
+          const sy = (ny - 0.01) * 0.95;
+          const sr = Math.hypot(sx, sy);
+          const seedRadius = lerp(0.032, 0.088, grow * grow);
+
+          // Tiny subtle stem underneath the seed
+          if (ny > 0.04 && ny < 0.04 + 0.11 * grow && Math.abs(nx) < 0.022) {
+            const stemFade = 1.0 - (ny - 0.04) / Math.max(0.01, 0.11 * grow);
+            return {
+              ch: Math.abs(nx) < 0.01 ? "|" : ".",
+              r: Math.round(lerp(28, 92, stemFade * pulse)),
+              g: Math.round(lerp(18, 52, stemFade * pulse)),
+              b: Math.round(lerp(14, 38, stemFade * pulse))
+            };
+          }
+
+          if (sr < seedRadius) {
+            const k = 1.0 - sr / seedRadius;
+            // Inner warm core fading to dark crimson shell
+            const ch = k > 0.72 ? "@" : k > 0.45 ? "#" : k > 0.22 ? "*" : ".";
+            const glow = k * (0.75 + 0.25 * pulse);
+            if (k > 0.58) {
+              // Warm golden-rose seed heart
+              return {
+                ch,
+                r: Math.round(lerp(150, 235, glow)),
+                g: Math.round(lerp(65, 165, glow)),
+                b: Math.round(lerp(70, 125, glow))
+              };
+            }
+            return {
+              ch,
+              r: Math.round(lerp(55, 168, glow)),
+              g: Math.round(lerp(10, 42, glow)),
+              b: Math.round(lerp(24, 72, glow))
+            };
+          }
+          return null;
+        }
+
+        // Gentle nocturnal breathing & sway once bloomed
+        const breathe = 1.0 + 0.022 * Math.sin(t * 1.9) * smoothstep(0.5, 1.0, bloom);
+        const swayAngle = 0.035 * Math.sin(t * 1.05);
+        const effR = r / (Math.max(0.065, bloom) * breathe);
+        if (effR > 1.05) return null;
+
+        // Moody amber-gold stamen center
+        const coreReveal = smoothstep(0.24, 0.84, bloom);
+        const coreRadius = 0.135 * coreReveal;
+        if (effR < coreRadius && coreReveal > 0.02) {
+          const cr = effR / Math.max(0.001, coreRadius);
+          const speckle = valueNoise(nx * 28 + t * 0.35, ny * 28 - t * 0.25);
+          const angleDots = 0.5 + 0.5 * Math.sin(theta * 14 + effR * 40);
+          const intensity = clamp((1 - cr * 0.48) * (0.55 + 0.45 * speckle) * (0.76 + 0.24 * angleDots), 0.14, 1);
+          const chIdx = clamp(Math.floor(intensity * (FLOWER_CHARS.length - 1)), 2, FLOWER_CHARS.length - 1);
+          return {
+            ch: FLOWER_CHARS[chIdx],
+            r: Math.round(lerp(115, 228, intensity)),
+            g: Math.round(lerp(56, 165, intensity)),
+            b: Math.round(lerp(12, 68, intensity * intensity))
+          };
+        }
+
+        // 5 concentric overlapping petal tiers (darker nocturnal crimson/plum palette)
+        const tiers = [
+          { petals: 5, rMin: 0.07, rMax: 0.34, phi: 0.30 + swayAngle * 1.4, width: 0.88, tilt: 0.12 },
+          { petals: 6, rMin: 0.17, rMax: 0.52, phi: 0.95 - swayAngle * 1.1, width: 0.92, tilt: 0.09 },
+          { petals: 7, rMin: 0.29, rMax: 0.70, phi: 0.15 + swayAngle * 0.9, width: 0.95, tilt: 0.07 },
+          { petals: 8, rMin: 0.43, rMax: 0.87, phi: 0.65 - swayAngle * 0.7, width: 0.96, tilt: 0.05 },
+          { petals: 9, rMin: 0.55, rMax: 1.00, phi: 0.22 + swayAngle * 0.5, width: 0.94, tilt: 0.04 }
+        ];
+
+        for (let ti = 0; ti < tiers.length; ti++) {
+          const tier = tiers[ti];
+          const tierBloom = smoothstep(ti * 0.06, 0.72 + ti * 0.07, bloom);
+          if (tierBloom <= 0.01) continue;
+
+          const rMax = tier.rMax * tierBloom;
+          const rMin = tier.rMin * Math.min(1, tierBloom * 1.25);
+          if (effR > rMax * 1.06 || effR < rMin * 0.72) continue;
+
+          const organic = (valueNoise(Math.cos(theta) * 2.5 + ti * 3.1, Math.sin(theta) * 2.5 + t * 0.22) - 0.5) * 0.16;
+          const a = theta + tier.phi + organic + Math.sin(effR * 4.5 + ti) * tier.tilt;
+
+          const sector = (a * tier.petals) / (Math.PI * 2);
+          const localAngle = (sector - Math.round(sector)) * 2;
+
+          const petalEdgeNoise = 0.045 * Math.sin(localAngle * 5.2 + ti * 1.7 + t * 0.7);
+          const radialSpan = Math.max(0.05, rMax - rMin);
+          const u = (effR - rMin) / radialSpan;
+
+          const widthEnv = Math.sin(clamp(u, 0, 1) * Math.PI * 0.82 + 0.18);
+          const maxAng = tier.width * (0.45 + 0.55 * widthEnv);
+          const v = localAngle / Math.max(0.18, maxAng);
+
+          const tipCurve = 1.0 - 0.34 * v * v + petalEdgeNoise;
+          if (u >= 0 && u <= tipCurve && Math.abs(v) <= 1.0) {
+            const uNorm = clamp(u / tipCurve, 0, 1);
+            const cup = Math.sqrt(Math.max(0, 1 - v * v * 0.82));
+            const rimGlow = Math.pow(smoothstep(0.52, 0.99, uNorm), 1.45);
+            const foldShadow = smoothstep(0.0, 0.48, u);
+            const dirLight = 0.70 + 0.30 * (-nx * 0.65 - ny * 0.75);
+            const veins = 0.88 + 0.12 * Math.cos(v * 9.0 + u * 3.0);
+            const tierDepth = 1.0 - ti * 0.09;
+
+            let lum = (0.14 + 0.62 * cup * foldShadow + 0.58 * rimGlow) * dirLight * veins * tierDepth;
+            lum = clamp(Math.pow(lum, 1.08), 0.05, 0.96);
+
+            const edgeCrevice = smoothstep(1.0, 0.78, Math.abs(v));
+            const tipOutline = smoothstep(tipCurve, tipCurve - 0.10, u);
+            const sep = Math.min(edgeCrevice, 0.42 + 0.58 * tipOutline);
+
+            // Dark moody palette: obsidian plum -> deep blood rose -> muted dusty rose -> pale moonlight rim
+            let rCol, gCol, bCol;
+            if (lum < 0.36) {
+              const k = lum / 0.36;
+              rCol = lerp(32, 122, k);
+              gCol = lerp(4, 22, k);
+              bCol = lerp(14, 52, k);
+            } else if (lum < 0.72) {
+              const k = (lum - 0.36) / 0.36;
+              rCol = lerp(122, 198, k);
+              gCol = lerp(22, 74, k);
+              bCol = lerp(52, 112, k);
+            } else {
+              const k = (lum - 0.72) / 0.28;
+              rCol = lerp(198, 236, k);
+              gCol = lerp(74, 168, k);
+              bCol = lerp(112, 192, k);
+            }
+
+            const finalLum = clamp(lum * (0.86 + 0.22 * rimGlow) * (0.58 + 0.42 * sep), 0.07, 0.98);
+            const chIdx = clamp(Math.floor(finalLum * (FLOWER_CHARS.length - 1)), 1, FLOWER_CHARS.length - 1);
+            const dimScale = 0.62 + 0.38 * sep;
+            return {
+              ch: FLOWER_CHARS[chIdx],
+              r: Math.round(rCol * dimScale),
+              g: Math.round(gCol * dimScale),
+              b: Math.round(bCol * dimScale)
+            };
+          }
+        }
+
+        return null;
+      }
+
+      let lastFlowerTime = 0;
+
+      function renderFlowerPhase(t) {
+        const dt = Math.min(0.05, Math.max(0.001, t - lastFlowerTime));
+        lastFlowerTime = t;
+
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        if (!flowerGrid) buildFlowerGrid();
+        const g = flowerGrid;
+        const { cols, rows, cellW, cellH, offsetX, offsetY, fontSize } = g;
+
+        ctx.font = `600 ${fontSize}px ${MONO_FONT}`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        const flowerRadiusPx = Math.min(viewW, viewH) * 0.33;
+        const flowerCenterY = viewH * 0.46;
+        const bloom = smoothstep(SEED_END, BLOOM_END, t);
+
+        // Show "touch it" once the flower is mostly bloomed and waiting for click
+        if (phase === "seed_bloom" && bloom > 0.78) {
+          stageEl.classList.add("interactive");
+          touchHintEl.style.top = `${Math.min(viewH - 46, Math.round(flowerCenterY + flowerRadiusPx + 24))}px`;
+          touchHintEl.classList.add("visible");
+        } else {
+          stageEl.classList.remove("interactive");
+          touchHintEl.classList.remove("visible");
+        }
+
+        const isWinding = phase === "dispersing";
+        const windElapsed = isWinding ? (t - disperseStartTime) : 0;
+        const windProgress = isWinding ? windElapsed / DISPERSE_DURATION : 0;
+        const windFrontX = lerp(-1.12, 1.18, clamp(windProgress * 1.55, 0, 1));
+
+        for (let row = 0; row < rows; row++) {
+          const py = offsetY + (row + 0.5) * cellH;
+          const dy = (py - flowerCenterY) / flowerRadiusPx;
+
+          for (let col = 0; col < cols; col++) {
+            const idx = row * cols + col;
+            if (g.detached[idx]) continue;
+
+            const px = offsetX + (col + 0.5) * cellW;
+            const dx = (px - viewW * 0.5) / flowerRadiusPx;
+
+            const cell = evaluateFlowerCell(dx, dy, t, bloom);
+            if (!cell) continue;
+
+            if (isWinding && dx + 0.16 * Math.sin(dy * 3.1) + g.jitter[idx] < windFrontX) {
+              g.detached[idx] = 1;
+              const rand1 = hash2(col * 3.1, row * 7.7);
+              const rand2 = hash2(col * 5.9, row * 1.3);
+              const rand3 = hash2(col * 2.3, row * 9.1);
+              g.activeParticles.push({
+                x: px,
+                y: py,
+                vx: cellW * (14 + rand1 * 26),
+                vy: cellH * ((rand2 - 0.56) * 6.0),
+                wobblePhase: rand3 * Math.PI * 2,
+                wobbleFreq: 3.5 + rand1 * 4.5,
+                age: 0,
+                life: 1.25 + rand2 * 1.35,
+                ch: cell.ch,
+                r: cell.r,
+                g: cell.g,
+                b: cell.b
+              });
+              continue;
+            }
+
+            ctx.fillStyle = rgbStr(cell.r, cell.g, cell.b);
+            ctx.fillText(cell.ch, px, py);
+          }
+        }
+
+        // Drifting dark-rose -> dim ember-gold ash particles
+        if (g.activeParticles.length > 0) {
+          const alive = [];
+          for (let i = 0; i < g.activeParticles.length; i++) {
+            const p = g.activeParticles[i];
+            p.age += dt;
+            if (p.age >= p.life) continue;
+
+            const u = p.age / p.life;
+            p.vx += cellW * 18.0 * dt;
+            p.vy += Math.sin(p.age * p.wobbleFreq + p.wobblePhase) * cellH * 5.5 * dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+
+            if (p.x > viewW + cellW * 2) continue;
+
+            const goldShift = smoothstep(0.16, 0.72, u);
+            const fade = 1.0 - smoothstep(0.42, 1.0, u);
+
+            const rr = lerp(p.r, 212, goldShift) * fade;
+            const gg = lerp(p.g, 142, goldShift) * fade;
+            const bb = lerp(p.b, 48, goldShift) * fade;
+
+            let ch = p.ch;
+            if (u > 0.72) ch = ".";
+            else if (u > 0.5) ch = ":";
+            else if (u > 0.3 && (ch === "@" || ch === "#")) ch = "*";
+
+            ctx.fillStyle = rgbStr(rr, gg, bb);
+            ctx.fillText(ch, p.x, p.y);
+            alive.push(p);
+          }
+          g.activeParticles = alive;
+        }
+
+        // Transition to ASCII heart once wind sweep finishes and particles fade out
+        if (isWinding && windElapsed >= 1.5 && g.activeParticles.length === 0 && windFrontX >= 1.15) {
+          phase = "heart";
+          heartStartTime = t + 0.25;
+        }
+      }
+
+      // =========================================================================
+      // PHASE 2: CHARACTER-GRID 3D SPINNING ASCII HEART (darker gothic/rose vibes)
+      // =========================================================================
+      let heartModel = null;
+
+      function buildHeartModel() {
+        const minDim = Math.min(viewW, viewH);
+        const charW = clamp(minDim / 102, 6.8, 10.2);
+        const charH = charW * 1.92;
+
+        const W = 86;
+        const H = 42;
+        const WD = 14;
+
+        const mask = new Uint8Array(W * H);
+        const dist = new Float32Array(W * H);
+
+        for (let y = 0; y < H; y++) {
+          const hy = lerp(1.24, -1.10, y / (H - 1));
+          for (let x = 0; x < W; x++) {
+            const hx = lerp(-1.26, 1.26, x / (W - 1));
+            const a = hx * hx + hy * hy - 1.0;
+            const f = a * a * a - hx * hx * hy * hy * hy;
+            if (f <= 0) mask[y * W + x] = 1;
+          }
+        }
+
+        // Euclidean boundary distance inside mask
+        const outsidePts = [];
+        for (let y = -1; y <= H; y++) {
+          for (let x = -1; x <= W; x++) {
+            const inside = x >= 0 && x < W && y >= 0 && y < H && mask[y * W + x] === 1;
+            if (!inside) {
+              let adj = false;
+              for (let dy = -1; dy <= 1 && !adj; dy++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                  const nx = x + dx;
+                  const ny = y + dy;
+                  if (nx >= 0 && nx < W && ny >= 0 && ny < H && mask[ny * W + nx] === 1) {
+                    adj = true;
+                    break;
+                  }
+                }
+              }
+              if (adj) outsidePts.push(x, y);
+            }
+          }
+        }
+
+        let maxD = 0;
+        const aspectY = 1.75;
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            const idx = y * W + x;
+            if (!mask[idx]) continue;
+            let best = 1e9;
+            for (let k = 0; k < outsidePts.length; k += 2) {
+              const dx = x - outsidePts[k];
+              const dy = (y - outsidePts[k + 1]) * aspectY;
+              const d2 = dx * dx + dy * dy;
+              if (d2 < best) best = d2;
+            }
+            const d = Math.sqrt(best);
+            dist[idx] = d;
+            if (d > maxD) maxD = d;
+          }
+        }
+
+        const smoothDist = new Float32Array(dist);
+        for (let pass = 0; pass < 2; pass++) {
+          const src = new Float32Array(smoothDist);
+          for (let y = 1; y < H - 1; y++) {
+            for (let x = 1; x < W - 1; x++) {
+              const idx = y * W + x;
+              if (!mask[idx]) continue;
+              let sum = 0;
+              for (let dy = -1; dy <= 1; dy++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                  sum += src[(y + dy) * W + (x + dx)];
+                }
+              }
+              smoothDist[idx] = sum / 9.0;
+            }
+          }
+        }
+
+        const WALL = 3.6;
+        const DOME = 9.5;
+        const Z = new Float32Array(W * H);
+        const zx = new Float32Array(W * H);
+        const zy = new Float32Array(W * H);
+
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            const idx = y * W + x;
+            if (!mask[idx]) continue;
+            const dn = clamp(smoothDist[idx] / Math.max(1, maxD), 0, 1);
+            const dome = Math.sqrt(Math.max(0, 1 - (1 - dn) * (1 - dn)));
+            Z[idx] = WALL * 0.5 + DOME * dome;
+          }
+        }
+
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            const idx = y * W + x;
+            if (!mask[idx]) continue;
+            const xl = x > 0 && mask[y * W + (x - 1)] ? Z[y * W + (x - 1)] : 0;
+            const xr = x < W - 1 && mask[y * W + (x + 1)] ? Z[y * W + (x + 1)] : 0;
+            const yu = y > 0 && mask[(y - 1) * W + x] ? Z[(y - 1) * W + x] : 0;
+            const yd = y < H - 1 && mask[(y + 1) * W + x] ? Z[(y + 1) * W + x] : 0;
+            zx[idx] = (xr - xl) * 0.42;
+            zy[idx] = (yd - yu) * 0.42 * aspectY;
+          }
+        }
+
+        const rowsData = [];
+        for (let y = 0; y < H; y++) {
+          const runs = [];
+          let x = 0;
+          while (x < W) {
+            if (mask[y * W + x]) {
+              const start = x;
+              while (x < W && mask[y * W + x]) x++;
+              runs.push({ start, end: x - 1 });
+            } else {
+              x++;
+            }
+          }
+          rowsData.push(runs);
+        }
+
+        // Strict ASCII / single-width character grid texture with clear phrase separation
+        function createPhraseTexture(seedOffset) {
+          const chars = new Array(W * H).fill(" ");
+          const texVal = new Float32Array(W * H);
+          const revealOrder = new Float32Array(W * H);
+
+          let pIdx = seedOffset % LOVE_PHRASES.length;
+          for (let y = 0; y < H; y++) {
+            // Build row with 4-space gaps and per-phrase brightness so phrases never clump together
+            const rowChars = [];
+            const rowShade = [];
+            pIdx = (pIdx + 3 + (y % 5)) % LOVE_PHRASES.length;
+            while (rowChars.length < W + 32) {
+              const phrase = LOVE_PHRASES[pIdx];
+              const phraseTone = 0.56 + 0.44 * hash2(pIdx + 1, y + seedOffset);
+              pIdx = (pIdx + 1) % LOVE_PHRASES.length;
+              for (const g of Array.from(phrase)) {
+                rowChars.push(g);
+                rowShade.push(phraseTone);
+              }
+              for (let sp = 0; sp < 4; sp++) {
+                rowChars.push(" ");
+                rowShade.push(0);
+              }
+            }
+            const shift = Math.floor(hash2(y + 1, seedOffset + 7) * 18);
+
+            for (let x = 0; x < W; x++) {
+              const idx = y * W + x;
+              if (!mask[idx]) continue;
+              const ti = (x + shift) % rowChars.length;
+              const ch = rowChars[ti] || " ";
+              chars[idx] = ch;
+              texVal[idx] = ch === " " ? 0.0 : rowShade[ti];
+              revealOrder[idx] = (y / H) * 0.55 + (x / W) * 0.25 + hash2(Math.floor(x / 6), y) * 0.20;
+            }
+          }
+          return { chars, texVal, revealOrder };
+        }
+
+        const frontTex = createPhraseTexture(0);
+        const backTex = createPhraseTexture(31);
+
+        const sideChars = [":", "|", ".", "+", "*", ":"];
+        const sideTex = new Float32Array(H * WD);
+        const sideGlyph = new Array(H * WD);
+        for (let y = 0; y < H; y++) {
+          for (let u = 0; u < WD; u++) {
+            const idx = y * WD + u;
+            const rib = 0.55 + 0.45 * Math.sin(u * 0.9 + y * 0.35);
+            sideTex[idx] = 0.32 + 0.52 * rib;
+            sideGlyph[idx] = sideChars[(u + y) % sideChars.length];
+          }
+        }
+
+        heartModel = {
+          W,
+          H,
+          WD,
+          WALL,
+          charW,
+          charH,
+          fontSize: Math.round(charW * 1.28),
+          mask,
+          Z,
+          zx,
+          zy,
+          rowsData,
+          frontTex,
+          backTex,
+          sideTex,
+          sideGlyph
+        };
+      }
+
+      // Dark obsidian-crimson / smoked-rose chrome reflection shader
+      function chromeColor(ry, rx, brightness, isSide) {
+        const band1 = Math.exp(-Math.pow((ry + 0.35) * 2.2, 2)) * 0.85;
+        const band2 = Math.exp(-Math.pow((rx - 0.30) * 2.6 + ry * 0.7, 2)) * 0.80;
+        const band3 = Math.exp(-Math.pow((rx + 0.55) * 3.0 - ry * 0.5, 2)) * 0.48;
+        const spec = Math.pow(clamp(1.0 - Math.hypot(rx - 0.25, ry + 0.25) * 0.9, 0, 1), 3.2) * 1.15;
+        const env = clamp(0.14 + 0.38 * band1 + 0.42 * band2 + 0.28 * band3 + spec, 0.11, 1.38);
+
+        const lum = clamp(env * brightness * (isSide ? 0.84 : 1.0), 0.03, 1.28);
+
+        // Dark moody palette: deep burgundy shadows -> blood rose -> smoked silver-pink glints
+        let r, g, b;
+        if (lum < 0.44) {
+          const k = lum / 0.44;
+          r = lerp(24, 126, k);
+          g = lerp(4, 28, k);
+          b = lerp(12, 62, k);
+        } else if (lum < 0.88) {
+          const k = (lum - 0.44) / 0.44;
+          r = lerp(126, 214, k);
+          g = lerp(28, 108, k);
+          b = lerp(62, 146, k);
+        } else {
+          const k = clamp((lum - 0.88) / 0.40, 0, 1);
+          r = lerp(214, 246, k);
+          g = lerp(108, 206, k);
+          b = lerp(146, 224, k);
+        }
+        return [r, g, b];
+      }
+
+      function renderHeartPhase(ht) {
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        if (!heartModel) buildHeartModel();
+        const m = heartModel;
+        const { W, H, WD, WALL, charW, charH, fontSize, Z, zx, zy, rowsData, frontTex, backTex, sideTex, sideGlyph } = m;
+
+        const CX = (W - 1) * 0.5;
+        const TURN = 10.0;
+        const th = (2 * Math.PI * ht) / TURN;
+        const c = Math.cos(th);
+        const s = Math.sin(th);
+
+        const revealP = clamp(ht / 2.25, 0, 1.15);
+
+        const gridPixelW = W * charW;
+        const gridPixelH = H * charH;
+        const originX = (viewW - gridPixelW) * 0.5;
+        const originY = Math.max(16, (viewH - gridPixelH) * 0.43);
+
+        const heartBottomY = originY + gridPixelH + Math.max(14, charH * 1.1);
+        captionEl.style.top = `${Math.min(viewH - 46, Math.round(heartBottomY))}px`;
+
+        ctx.font = `500 ${fontSize}px ${MONO_FONT}`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        // Continuous Z-sorted ASCII rendering so letters never collide or swallow spaces
+        for (let y = 0; y < H; y++) {
+          const runs = rowsData[y];
+          if (runs.length === 0) continue;
+
+          const py = originY + (y + 0.5) * charH;
+          const samples = [];
+
+          for (let ri = 0; ri < runs.length; ri++) {
+            const run = runs[ri];
+
+            // 1. Front & Back ASCII faces
+            for (let x = run.start; x <= run.end; x++) {
+              const idx = y * W + x;
+              const X = x - CX;
+              const zVal = Z[idx];
+              const gzx = zx[idx];
+              const gzy = zy[idx];
+              const norm = Math.sqrt(gzx * gzx + gzy * gzy + 1.0);
+
+              for (let face = 0; face < 2; face++) {
+                const nx = (face === 0 ? -gzx : gzx) / norm;
+                const ny = gzy / norm;
+                const nz = (face === 0 ? 1.0 : -1.0) / norm;
+
+                const nzr = -nx * s + nz * c;
+                if (nzr <= 0.04) continue; // Back-face culling keeps phrases crisp and uncrowded
+
+                const texX = face === 0 ? x : (W - 1 - x);
+                const texIdx = y * W + texX;
+                const texPack = face === 0 ? frontTex : backTex;
+
+                const ch = texPack.chars[texIdx];
+                if (!ch || ch === " ") continue;
+
+                const rev = texPack.revealOrder[texIdx];
+                if (revealP < rev) continue;
+
+                const D = face === 0 ? zVal : -zVal;
+                const sx = X * c + D * s + CX;
+                if (sx < -1 || sx > W) continue;
+
+                const depth = -X * s + D * c;
+                const nxr = nx * c + nz * s;
+                const ry = 2 * nzr * ny;
+                const rx = 2 * nzr * nxr;
+
+                const rim = clamp(1.0 - Math.abs(nzr), 0, 1);
+                const justTyped = revealP - rev < 0.08 ? 1.32 : 1.0;
+                const brightness = texPack.texVal[texIdx] * (0.98 + 0.82 * rim) * justTyped;
+                const [cr, cg, cb] = chromeColor(ry, rx, brightness, false);
+
+                samples.push({
+                  depth,
+                  px: originX + (sx + 0.5) * charW,
+                  scaleX: clamp(nzr * 1.08, 0.24, 1.0),
+                  ch,
+                  r: cr,
+                  g: cg,
+                  b: cb
+                });
+              }
+            }
+
+            // 2. Flat extruded ASCII side walls
+            const ends = [run.start, run.end];
+            for (let ei = 0; ei < 2; ei++) {
+              const xe = ends[ei];
+              const idx = y * W + xe;
+              if (revealP < frontTex.revealOrder[idx]) continue;
+
+              const ze = Math.max(Z[idx], WALL * 0.8);
+              const X = xe - CX;
+              const mx = ei === 0 ? -1.0 : 1.0;
+              const my = 0.12;
+              const mz = 0.0;
+
+              const nxr = mx * c + mz * s;
+              const nzr = -mx * s + mz * c;
+              if (nzr <= 0.02) continue;
+
+              const ry = 2 * nzr * my;
+              const rx = 2 * nzr * nxr;
+              const rim = clamp(1.0 - Math.abs(nzr), 0, 1);
+
+              for (let zs = -ze; zs < ze; zs += 1.0) {
+                const sx = X * c + zs * s + CX;
+                if (sx < -1 || sx > W) continue;
+
+                const depth = -X * s + zs * c;
+                const uFloat = ((ei === 0 ? ze - zs : zs + ze) / (2 * ze)) * (WD - 1);
+                const u = clamp(Math.round(uFloat), 0, WD - 1);
+                const sIdx = y * WD + u;
+
+                const brightness = sideTex[sIdx] * (0.92 + 0.78 * rim);
+                const [cr, cg, cb] = chromeColor(ry, rx, brightness, true);
+
+                samples.push({
+                  depth,
+                  px: originX + (sx + 0.5) * charW,
+                  scaleX: clamp(nzr * 1.1, 0.28, 1.0),
+                  ch: sideGlyph[sIdx],
+                  r: cr,
+                  g: cg,
+                  b: cb
+                });
+              }
+            }
+          }
+
+          if (samples.length === 0) continue;
+          samples.sort((a, b) => a.depth - b.depth);
+
+          for (let i = 0; i < samples.length; i++) {
+            const p = samples[i];
+            ctx.fillStyle = rgbStr(p.r, p.g, p.b);
+            if (p.scaleX < 0.96) {
+              ctx.save();
+              ctx.translate(p.px, py);
+              ctx.scale(p.scaleX, 1);
+              ctx.fillText(p.ch, 0, 0);
+              ctx.restore();
+            } else {
+              ctx.fillText(p.ch, p.px, py);
+            }
+          }
+        }
+      }
+
+      // =========================================================================
+      // CAPTION TYPE-IN CONTROLLER ("all for you my love")
+      // =========================================================================
+      let captionStarted = false;
+      let lastTypedCount = -1;
+
+      function updateCaption(ht) {
+        const startDelay = 0.85;
+        if (ht < startDelay) {
+          if (captionStarted) {
+            captionStarted = false;
+            captionEl.classList.remove("visible");
+            captionEl.textContent = "";
+            lastTypedCount = -1;
+          }
+          return;
+        }
+
+        if (!captionStarted) {
+          captionStarted = true;
+          captionEl.classList.add("visible");
+        }
+
+        const typeDuration = 1.65;
+        const p = clamp((ht - startDelay) / typeDuration, 0, 1);
+        const count = Math.floor(p * CAPTION_TEXT.length);
+        if (count !== lastTypedCount) {
+          lastTypedCount = count;
+          captionEl.textContent = CAPTION_TEXT.slice(0, count);
+        }
+      }
+
+      // =========================================================================
+      // INTERACTION: Click / Tap flower to disperse into wind
+      // =========================================================================
+      let latestElapsed = 0;
+
+      function triggerDisperse() {
+        if (phase !== "seed_bloom") return;
+        // Allow click once flower has started blooming (or wait until past seed)
+        if (latestElapsed < SEED_END + 0.4) return;
+        phase = "dispersing";
+        disperseStartTime = latestElapsed;
+        stageEl.classList.remove("interactive");
+        touchHintEl.classList.remove("visible");
+      }
+
+      stageEl.addEventListener("pointerdown", triggerDisperse);
+
+      // =========================================================================
+      // RESIZE & MAIN LOOP
+      // =========================================================================
+      function handleResize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        canvas.width = Math.floor(viewW * dpr);
+        canvas.height = Math.floor(viewH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Preserve particles if currently dispersing; otherwise rebuild grid
+        if (phase === "seed_bloom") flowerGrid = null;
+        heartModel = null;
+      }
+
+      window.addEventListener("resize", handleResize);
+      handleResize();
+
+      let startMs = null;
+
+      function frame(nowMs) {
+        if (startMs === null) startMs = nowMs;
+        const elapsed = (nowMs - startMs) * 0.001;
+        latestElapsed = elapsed;
+
+        if (phase !== "heart") {
+          renderFlowerPhase(elapsed);
+          updateCaption(-1);
+        } else {
+          const ht = Math.max(0, elapsed - heartStartTime);
+          if (elapsed < heartStartTime) {
+            ctx.fillStyle = "#000000";
+            ctx.fillRect(0, 0, viewW, viewH);
+            updateCaption(-1);
+          } else {
+            renderHeartPhase(ht);
+            updateCaption(ht);
+          }
+        }
+
+        requestAnimationFrame(frame);
+      }
+
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
